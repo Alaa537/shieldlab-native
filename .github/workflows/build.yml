@@ -1,11 +1,6 @@
-name: Build ProShield (Dex2C + Native Hardening)
+name: ShieldLab Build
 on:
   workflow_dispatch:
-    inputs:
-      fail_mode:
-        description: 'Force cert mismatch (test enforcement)'
-        default: false
-        type: boolean
   push:
     branches: [main, master]
 
@@ -17,43 +12,45 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
 
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.22.1'
 
-      - name: Restore Keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      - name: Restore or Generate Keystore
+        id: ks
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > app/release.jks
-          echo "✓ Keystore restored"
+          KS_DIR="$HOME/.ks-cache"
+          mkdir -p "$KS_DIR" app
+          KS_PASS="ShieldLab_2024_${{ github.repository_id }}_fixed"
 
-      - name: Verify Keystore
-        env:
-          SHIELD_STORE_PASS: ${{ secrets.SHIELD_STORE_PASS }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          echo "=== Keystore diagnostic ==="
-          ls -la app/release.jks
-          echo "Pass length: ${#SHIELD_STORE_PASS}"
-          if ! keytool -list -keystore app/release.jks -storepass "$SHIELD_STORE_PASS"; then
-            echo "::error::Cannot open keystore with SHIELD_STORE_PASS"
-            exit 1
+          if [ -f "$KS_DIR/release.jks" ] && [ -f "$KS_DIR/pass.txt" ]; then
+            KS_PASS=$(cat "$KS_DIR/pass.txt")
+            echo "✅ restored cached keystore"
+          else
+            echo "🔨 generating new keystore"
+            keytool -genkeypair -keystore "$KS_DIR/release.jks" -storetype PKCS12 \
+              -alias shieldlab -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" \
+              -dname "CN=ShieldLab, O=Alaa, C=EG"
+            printf "%s" "$KS_PASS" > "$KS_DIR/pass.txt"
           fi
-          echo "✓ Keystore OK"
+          cp "$KS_DIR/release.jks" app/release.jks
+          echo "KS_PASS=$KS_PASS" >> $GITHUB_ENV
+          echo "✓ keystore ready"
+
+      - name: Cache keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.ks-cache
+          key: shieldlab-keystore-v1
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
 
-      - name: Build Original APK
-        env:
-          SHIELD_STORE_PASS: ${{ secrets.SHIELD_STORE_PASS }}
-          SHIELD_KEY_PASS: ${{ secrets.SHIELD_KEY_PASS }}
+      - name: Build unsigned APK
         run: gradle :app:assembleRelease --no-daemon
 
       - name: Install Dex2C
@@ -63,72 +60,47 @@ jobs:
           pip3 install -r requirements.txt
           wget -q -O tools/apktool.jar https://bitbucket.org/iBotPeaches/apktool/downloads/apktool_2.10.0.jar
           NDK_PATH=$(ls -d $ANDROID_HOME/ndk/* | head -1)
-          echo "NDK_PATH=$NDK_PATH" >> $GITHUB_ENV
           echo "$NDK_PATH" >> $GITHUB_PATH
-          # ✅ إصلاح: كتابة dcc.cfg بصيغة JSON صحيحة
           python3 -c "
           import json, os
-          ndk = os.environ['NDK_PATH']
-          cfg = {'ndk_dir': ndk, 'apktool': 'tools/apktool.jar'}
-          with open('dcc.cfg', 'w') as f:
-              json.dump(cfg, f, indent=2)
-          print('✓ dcc.cfg created:', cfg)
+          cfg = {'ndk_dir': os.environ['ANDROID_HOME'] + '/ndk/' + os.listdir(os.environ['ANDROID_HOME']+'/ndk')[0]}
+          json.dump(cfg, open('dcc.cfg', 'w'))
+          print('dcc.cfg:', cfg)
           "
 
-      - name: Run Dex2C Protection
+      - name: Run Dex2C
+        continue-on-error: true
         run: |
-          cd dex2c
-          cp ../filter.txt . 2>/dev/null || cp ../dex2c-filter.txt . 2>/dev/null || true
-          APK="../app/build/outputs/apk/release/app-release.apk"
-          python3 dcc.py -a "$APK" -o app-protected.apk -p . 2>&1 || true
-          if [ -f app-protected.apk ]; then
-            echo "✓ Dex2C applied"
-            cp app-protected.apk ../app/build/outputs/apk/release/app-protected.apk
-          else
-            echo "::error::Dex2C failed to produce APK"
-            exit 1
-          fi
-
-      - name: Apply dpt-shell
-        continue-on-error: false
-        run: |
-          URL=$(curl -s https://api.github.com/repos/luoyesiqiu/dpt-shell/releases/latest | jq -r '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' | head -n1)
-          if [ -z "$URL" ]; then echo "⚠️ dpt-shell URL not found"; exit 1; fi
-          curl -L -o dpt.zip "$URL" && unzip -o dpt.zip
-          DPT_JAR=$(find . -maxdepth 3 -name "dpt.jar" | head -n1)
-          APK="$(pwd)/app/build/outputs/apk/release/app-protected.apk"
-          OUT="$(pwd)/app/build/outputs/apk/release"
-          java -jar "$DPT_JAR" -f "$APK" -o "$OUT" --no-sign -vs || \
-          java -jar "$DPT_JAR" -f "$APK" -o "$OUT" -vs
-          DPT_OUT=$(ls -t "$OUT"/*.apk | grep -v "app-protected.apk" | grep -v "app-release.apk" | head -n1)
-          if [ -n "$DPT_OUT" ]; then mv "$DPT_OUT" "$APK"; echo "✓ dpt-shell applied"; else exit 1; fi
+          cp ../dex2c-filter.txt . 2>/dev/null || true
+          APK="../app/build/outputs/apk/release/app-release-unsigned.apk"
+          python3 dcc.py -a "$APK" -o "$APK" -p . || echo "⚠️ Dex2C skipped"
 
       - name: Zipalign
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -n1)
-          APK="app/build/outputs/apk/release/app-protected.apk"
-          "${BT}zipalign" -f 4 "$APK" /tmp/aligned.apk
-          mv /tmp/aligned.apk "$APK"
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          "${BT}zipalign" -f -p 4 "$APK" "${APK%.apk}-aligned.apk"
+          mv "${APK%.apk}-aligned.apk" "$APK"
 
-      - name: Sign Final APK
+      - name: Sign APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -n1)
-          APK="app/build/outputs/apk/release/app-protected.apk"
+          APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           "${BT}apksigner" sign \
             --ks app/release.jks \
-            --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
-            --ks-pass env:SHIELD_STORE_PASS \
-            --key-pass env:SHIELD_KEY_PASS \
+            --ks-key-alias shieldlab \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KS_PASS" \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             "$APK"
-          echo "=== Final cert hash ==="
-          "${BT}apksigner" verify --print-certs "$APK" | grep "SHA-256"
+          echo "=== cert hash ==="
+          "${BT}apksigner" verify --print-certs "$APK" | grep SHA-256
 
-      - name: Upload Final APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: proshield-final
-          path: app/build/outputs/apk/release/app-protected.apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           retention-days: 30

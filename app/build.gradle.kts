@@ -30,16 +30,7 @@ android {
         }
     }
 
-    signingConfigs {
-        create("release") {
-            storeFile = file("release.jks")
-            storeType = "PKCS12"
-            storePassword = System.getenv("SHIELD_STORE_PASS") ?: ""
-            keyPassword = System.getenv("SHIELD_KEY_PASS") ?: ""
-            keyAlias = System.getenv("KEY_ALIAS") ?: "shieldlab"
-        }
-    }
-
+    // ✅ مفيش signingConfig — الـ APK يطلع unsigned والـ workflow يوقّعه
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -48,7 +39,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
             ndk { debugSymbolLevel = "NONE" }
         }
         debug { isMinifyEnabled = false }
