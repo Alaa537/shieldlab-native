@@ -6,11 +6,20 @@
 #include "sha256.h"
 #include "expected_hash.h"
 
+static int rf(const char* path, char* buf, size_t max) {
+    long fd = sc_openat(AT_FDCWD_, path, O_RDONLY_, 0);
+    if (fd < 0) return -1;
+    long n = sc_read((int)fd, buf, max - 1);
+    sc_close((int)fd);
+    if (n < 0) return -1;
+    buf[n] = 0;
+    return (int)n;
+}
+
 // فحص إضافي: هل التطبيق بيشتغل في بيئة استنساخ؟
 static int check_virtual_app() {
     char b[8192];
     if (rf("/proc/self/maps", b, sizeof(b)) > 0) {
-        // في التطبيقات الافتراضية، الـ APK path بيكون مختلف
         if (strstr(b, "/data/data/com.lbe.parallel") ||
             strstr(b, "/data/data/com.excelliance") ||
             strstr(b, "/data/data/io.va.exposed")) return 1;
@@ -23,14 +32,12 @@ static int check_foreign_dex() {
     char* b = (char*)malloc(512 * 1024);
     if (!b) return 0;
     if (rf("/proc/self/maps", b, 512 * 1024) <= 0) { free(b); return 0; }
-    // البحث عن dex files في مسارات غير متوقعة
     int foreign = 0;
     char* line = b;
     while (*line) {
         char* nl = strchr(line, '\n');
         if (!nl) break;
         if (strstr(line, ".dex") && strstr(line, "/data/")) {
-            // استثناء dex التطبيق نفسه (إن وجد)
             if (!strstr(line, "/data/app/") && !strstr(line, "/data/user/")) {
                 foreign++;
             }
