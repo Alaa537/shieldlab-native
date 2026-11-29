@@ -1,0 +1,5 @@
+dcc.cfg
+*.jks
+local.properties
+.gradle/
+build/
