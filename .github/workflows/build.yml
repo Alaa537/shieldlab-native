@@ -31,6 +31,20 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > app/release.jks
           echo "✓ Keystore restored"
 
+      - name: Verify Keystore
+        env:
+          SHIELD_STORE_PASS: ${{ secrets.SHIELD_STORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          echo "=== Keystore diagnostic ==="
+          ls -la app/release.jks
+          echo "Pass length: ${#SHIELD_STORE_PASS}"
+          if ! keytool -list -keystore app/release.jks -storepass "$SHIELD_STORE_PASS"; then
+            echo "::error::Cannot open keystore with SHIELD_STORE_PASS"
+            exit 1
+          fi
+          echo "✓ Keystore OK"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -101,7 +115,7 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -n1)
           APK="app/build/outputs/apk/release/app-protected.apk"
           "${BT}apksigner" sign \
-            --ks app/release.jks --ks-type PKCS12 \
+            --ks app/release.jks \
             --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
             --ks-pass env:SHIELD_STORE_PASS \
             --key-pass env:SHIELD_KEY_PASS \
