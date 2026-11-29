@@ -14,11 +14,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
-
+        ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17 -O2 -fvisibility=hidden"
@@ -37,9 +33,10 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("release.jks")
-            storePassword = "shieldlab123"
-            keyAlias = "shieldlab"
-            keyPassword = "shieldlab123"
+            // ✅ الباسوردات من متغيرات البيئة (GitHub Secrets)
+            storePassword = System.getenv("SHIELD_STORE_PASS") ?: ""
+            keyPassword = System.getenv("SHIELD_KEY_PASS") ?: ""
+            keyAlias = System.getenv("KEY_ALIAS") ?: "shieldlab"
         }
     }
 
@@ -52,6 +49,7 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
+            ndk { debugSymbolLevel = "NONE" } // منع تسريب symbols
         }
         debug {
             isMinifyEnabled = false
@@ -62,14 +60,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = true // مطلوب لـ dex2c/dpt-shell
         }
     }
 }

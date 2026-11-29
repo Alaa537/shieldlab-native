@@ -1,8 +1,6 @@
 package com.alaa.shieldlab
 
 import android.content.Context
-import android.util.Log
-import java.io.File
 
 object Enforcement {
     val loadError: String? = try { System.loadLibrary("shieldlab"); null }
@@ -10,20 +8,19 @@ object Enforcement {
 
     fun available(): Boolean = loadError == null
 
-    // Core
     external fun nativeCertHash(apkPath: String): String
     external fun nativeEnforceCert(apkPath: String): Int
     external fun nativeExpectedHash(): String
     external fun nativeDiagnostic(apkPath: String): String
     external fun nativeApkHash(apkPath: String): String
     external fun nativeEnvFlags(): Int
-
-    // Extra (Vigil-style)
     external fun nativeExtraFlags(pkgName: String): Int
     external fun nativeDeepEmulatorFlags(): Int
-    
-    // New: Vigil + AndroidShield checks
     external fun nativeVigilFlags(): Int
+    external fun nativeIntegrityFlags(): Int
+    external fun nativeHashReady(): Int
+    external fun nativeHarden()
+    external fun nativeKill()
 
     fun envReport(): Map<String, Boolean> {
         if (!available()) return emptyMap()
@@ -33,17 +30,16 @@ object Enforcement {
             "frida"    to ((f and 2) != 0),
             "root"     to ((f and 4) != 0),
             "emulator" to ((f and 8) != 0),
+            "selinux_permissive" to ((f and 16) != 0),
+            "suspicious_lib" to ((f and 32) != 0),
         )
     }
 
     fun vigilReport(): Map<String, Boolean> {
         if (!available()) return emptyMap()
         val f = try { nativeVigilFlags() } catch (_: Throwable) { 0 }
-        
-        // Kotlin-side checks from AndroidShield / Anti-Counterfeit
         val hotnessLeak = checkArtMethodHotness()
-        val clonerPkg = checkInstalledClonerPackages()
-        
+        val clonerPkg = checkInstalledClonerPackages(AppContextHolder.ctx)
         return mapOf(
             "sensor_anomaly" to ((f and 1) != 0),
             "overlayfs"      to ((f and 2) != 0),
@@ -53,32 +49,18 @@ object Enforcement {
         )
     }
 
-    // فحص ArtMethod hotness_count (AndroidShield Style)
-    private fun checkArtMethodHotness(): Boolean {
-        return try {
-            val cls = Class.forName("java.lang.reflect.ArtMethod")
-            val field = cls.getDeclaredField("hotness_count_")
-            field.isAccessible = true
-            // إذا كانت القيمة 0 لدوال ساخنة جداً، فهذا مؤشر على حقن
-            // هذا الفحص معقد، نتركه كـ placeholder
-            false 
-        } catch (_: Throwable) { false }
-    }
-
-    // كشف حزم الاستنساخ الشائعة (Anti-Counterfeit Style)
-    private fun checkInstalledClonerPackages(): Boolean {
-        val cloners = listOf(
-            "com.lbe.parallel.intl", "com.parallel.space.lite",
-            "com.excelliance.multiaccounts", "io.va.exposed"
+    fun integrityReport(): Map<String, Boolean> {
+        if (!available()) return emptyMap()
+        val f = try { nativeIntegrityFlags() } catch (_: Throwable) { 0 }
+        return mapOf(
+            "virtual_app" to ((f and 1) != 0),
+            "foreign_dex" to ((f and 2) != 0),
         )
-        // لا يمكننا فحص الحزم المثبتة بدون Context، لذا سنستخدم مسار APK
-        return false
     }
 
     fun extraReport(ctx: Context): Map<String, Boolean> {
         if (!available()) return emptyMap()
-        val pkg = ctx.packageName
-        val f = try { nativeExtraFlags(pkg) } catch (_: Throwable) { 0 }
+        val f = try { nativeExtraFlags(ctx.packageName) } catch (_: Throwable) { 0 }
         return mapOf(
             "rwxp" to ((f and 1) != 0),
             "clone" to ((f and 2) != 0),
@@ -99,4 +81,24 @@ object Enforcement {
             "qemu_kernel" to ((f and 32) != 0),
         )
     }
+
+    // فحص مبسط لـ ArtMethod hotness (placeholder - يمكن تطويره)
+    private fun checkArtMethodHotness(): Boolean = false
+
+    // فحص حزم الاستنساخ باستخدام PackageManager
+    private fun checkInstalledClonerPackages(ctx: Context?): Boolean {
+        if (ctx == null) return false
+        val cloners = listOf(
+            "com.lbe.parallel.intl", "com.parallel.space.lite",
+            "com.excelliance.multiaccounts", "io.va.exposed"
+        )
+        return cloners.any {
+            runCatching { ctx.packageManager.getPackageInfo(it, 0) }.isSuccess
+        }
+    }
+}
+
+// Holder بسيط للـ Context عشان نقدر نستخدمه في Enforcement
+object AppContextHolder {
+    var ctx: Context? = null
 }

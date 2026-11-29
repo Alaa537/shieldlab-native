@@ -5,3 +5,4 @@ Lcom/alaa/shieldlab/SignatureBridge;
 Lcom/alaa/shieldlab/EnforcementConfig;
 Lcom/alaa/shieldlab/XposedProbe;
 Lcom/alaa/shieldlab/StackTraceProbe;
+Lcom/alaa/shieldlab/AppContextHolder;

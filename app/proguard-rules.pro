@@ -1,14 +1,15 @@
-# Keep our protection classes
+# Keep native bindings فقط
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class com.alaa.shieldlab.Enforcement { <init>; native <methods>; }
 -keep class com.alaa.shieldlab.ShieldApplication { *; }
 -keep class com.alaa.shieldlab.MainActivity { *; }
--keep class com.alaa.shieldlab.Enforcement { *; }
 -keep class com.alaa.shieldlab.SignatureBridge { *; }
--keep class com.alaa.shieldlab.EnforcementConfig { *; }
+-keep class com.alaa.shieldlab.AppContextHolder { *; }
 
-# Keep native method bindings
--keepclasseswithmembernames class * {
-    native <methods>;
-}
+# منع تسريب معلومات stack trace
+-renamesourcefileattribute SourceFile
+-keepattributes !SourceFile,!LineNumberTable
 
-# Keep JNI callbacks
--keep class * extends android.app.Application { *; }
+# Obfuscate كل ما هو آخر
+-repackageclasses 'a'
+-allowaccessmodification
