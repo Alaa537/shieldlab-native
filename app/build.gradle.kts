@@ -33,7 +33,7 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("release.jks")
-            // ✅ الباسوردات من متغيرات البيئة (GitHub Secrets)
+            storeType = "PKCS12"
             storePassword = System.getenv("SHIELD_STORE_PASS") ?: ""
             keyPassword = System.getenv("SHIELD_KEY_PASS") ?: ""
             keyAlias = System.getenv("KEY_ALIAS") ?: "shieldlab"
@@ -49,11 +49,9 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
-            ndk { debugSymbolLevel = "NONE" } // منع تسريب symbols
+            ndk { debugSymbolLevel = "NONE" }
         }
-        debug {
-            isMinifyEnabled = false
-        }
+        debug { isMinifyEnabled = false }
     }
 
     compileOptions {
@@ -63,9 +61,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     packaging {
-        jniLibs {
-            useLegacyPackaging = true // مطلوب لـ dex2c/dpt-shell
-        }
+        jniLibs { useLegacyPackaging = true }
     }
 }
 

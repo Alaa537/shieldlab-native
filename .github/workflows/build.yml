@@ -101,7 +101,7 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -n1)
           APK="app/build/outputs/apk/release/app-protected.apk"
           "${BT}apksigner" sign \
-            --ks app/release.jks \
+            --ks app/release.jks --ks-type PKCS12 \
             --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
             --ks-pass env:SHIELD_STORE_PASS \
             --key-pass env:SHIELD_KEY_PASS \

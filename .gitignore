@@ -3,3 +3,5 @@ dcc.cfg
 local.properties
 .gradle/
 build/
+release.keystore
+app/release.jks
